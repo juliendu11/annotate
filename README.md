@@ -19,7 +19,9 @@ of the one you opened, annotations included, pixel for pixel.
 ## Features
 
 - **Open / drag-and-drop / paste** an image (PNG, JPEG, WebP)
-- **Select, ellipse, arrow, and text** tools — nothing else, on purpose
+- **Select, ellipse, rectangle, arrow, and text** tools — nothing else, on
+  purpose; hold `Shift` while drawing an ellipse or rectangle to constrain it
+  to a circle / square
 - **Hand-drawn "sketch" rendering** via [rough.js](https://roughjs.com), the
   same renderer Excalidraw uses, with a properties panel to tune stroke
   color/width/style, sloppiness (Architect / Artist / Cartoonist), and fill
@@ -28,6 +30,13 @@ of the one you opened, annotations included, pixel for pixel.
   text tool (or double-click existing text) to type directly on the canvas,
   multi-line supported, with a font-size picker (16/20/28/36px) in the
   properties panel
+- **Multi-selection**: `Shift`+click to add/remove a shape, drag a marquee on
+  empty canvas to rubber-band select, `Ctrl/Cmd+A` to select all — style
+  changes, moves, and deletes then apply to the whole selection at once
+- **Grouping**: bundle the selection with `Ctrl/Cmd+G` (`Ctrl/Cmd+Shift+G` to
+  ungroup); clicking any member selects the whole group and they move
+  together. A **Groups panel** lists every group with an editable name, a
+  member count, select-group and ungroup actions
 - **Move, resize, and delete** annotations with a clean selection UI — text
   resizes from its corner handles, scaling font size uniformly rather than
   stretching
@@ -35,9 +44,10 @@ of the one you opened, annotations included, pixel for pixel.
   collapsed into a single history entry
 - **Fit / 100% / zoom in / zoom out**, with a scrollable workspace so large
   images stay fully reachable at any zoom level
-- **Keyboard shortcuts**: `V` select, `C` ellipse, `A` arrow, `T` text,
-  `Delete` / `Backspace` to remove the selection, `Ctrl/Cmd+Z` undo,
-  `Ctrl/Cmd+Shift+Z` redo
+- **Keyboard shortcuts**: `V` select, `C` ellipse, `R` rectangle, `A` arrow,
+  `T` text, `Ctrl/Cmd+A` select all, `Ctrl/Cmd+G` / `Ctrl/Cmd+Shift+G`
+  group / ungroup, `Delete` / `Backspace` to remove the selection,
+  `Ctrl/Cmd+Z` undo, `Ctrl/Cmd+Shift+Z` redo
 - **Exact-resolution export** to PNG — the exported file's dimensions always
   match the original image's `naturalWidth` × `naturalHeight`
 - **100% client-side**: no backend, no upload, nothing ever leaves the
@@ -105,26 +115,28 @@ is exported at full resolution.** This drives most of the architecture:
 ```text
 src/
   components/
-    AppToolbar.vue          top toolbar: tools, undo/redo, zoom, export
+    AppToolbar.vue          top toolbar: tools, group/ungroup, undo/redo, zoom, export
     PropertiesPanel.vue     floating style panel (stroke, fill, sloppiness)
+    GroupsPanel.vue         floating panel: group list, rename, select, ungroup
     ImageDropzone.vue       empty-state drag & drop / open dialog
     ImageWorkspace.vue      sizing, pointer interaction state machine
     AnnotationOverlay.vue   renders the annotation list + selection
     annotations/
       EllipseAnnotation.vue
+      RectangleAnnotation.vue
       ArrowAnnotation.vue
       TextAnnotation.vue
       SelectionHandles.vue
 
   composables/
-    useAnnotations.ts    annotation list, selection, style defaults, undo/redo
+    useAnnotations.ts    annotation list, multi-selection, groups, style defaults, undo/redo
     useHistory.ts        generic past/present/future undo-redo stack
     useImageLoader.ts     file loading, decoding, object URL lifecycle
     useZoom.ts            fit/100%/zoom state
     useKeyboardShortcuts.ts
 
   types/
-    annotations.ts   discriminated union: EllipseAnnotation | ArrowAnnotation | TextAnnotation
+    annotations.ts   discriminated union: EllipseAnnotation | RectangleAnnotation | ArrowAnnotation | TextAnnotation
     image.ts         ImageDocument (natural size, bitmap, object URL)
 
   utils/
@@ -157,5 +169,7 @@ npm run test
 Covers the logic that has to be exactly right: coordinate conversion
 (screen ↔ image space, including round-trips), geometry (distance to a
 segment, ellipse/rect normalization and resize, point-in-ellipse/rect,
-corner-handle resize scale and anchoring), rough.js option building
-(roughness mapping, dash patterns), and the undo/redo history stack.
+corner-handle resize scale and anchoring, rect intersection and bounding
+box), rough.js option building (roughness mapping, dash patterns), the
+annotation composable (multi-selection, grouping / ungrouping, group
+naming, batch style/delete), and the undo/redo history stack.

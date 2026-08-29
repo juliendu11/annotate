@@ -21,7 +21,9 @@ const dashLength = computed(() => DASH_SCREEN_LENGTH / props.scale)
 
 const bounds = computed(() => getAnnotationBounds(props.annotation))
 
-const ellipseHandles = computed(() => (props.annotation.type === 'ellipse' ? getEllipseHandlePoints(bounds.value) : []))
+const boxHandles = computed(() =>
+  props.annotation.type === 'ellipse' || props.annotation.type === 'rectangle' ? getEllipseHandlePoints(bounds.value) : [],
+)
 
 /** Text only exposes corner handles: resizing scales fontSize uniformly, so an edge-midpoint handle (stretch one axis only) wouldn't mean anything. */
 const textHandles = computed(() =>
@@ -43,7 +45,7 @@ const arrowHandles = computed(() => {
 <template>
   <g class="pointer-events-none">
     <rect
-      v-if="annotation.type === 'ellipse' || annotation.type === 'text'"
+      v-if="annotation.type === 'ellipse' || annotation.type === 'rectangle' || annotation.type === 'text'"
       :x="bounds.x"
       :y="bounds.y"
       :width="bounds.width"
@@ -54,7 +56,7 @@ const arrowHandles = computed(() => {
       :stroke-dasharray="`${dashLength} ${dashLength}`"
     />
     <circle
-      v-for="handle in ellipseHandles"
+      v-for="handle in boxHandles"
       :key="handle.position"
       :cx="handle.point.x"
       :cy="handle.point.y"

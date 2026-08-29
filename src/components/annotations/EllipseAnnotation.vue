@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { EllipseAnnotation } from '../../types/annotations'
-import { roughGenerator, buildEllipseOptions, drawableToPaths } from '../../utils/rough'
+import { roughGenerator, buildFilledShapeOptions, drawableToPaths } from '../../utils/rough'
 
 const props = defineProps<{ annotation: EllipseAnnotation }>()
 
@@ -15,7 +15,7 @@ const paths = computed(() => {
   const a = props.annotation
   const cx = a.x + a.width / 2
   const cy = a.y + a.height / 2
-  const drawable = roughGenerator.ellipse(cx, cy, Math.max(a.width, 0), Math.max(a.height, 0), buildEllipseOptions(a))
+  const drawable = roughGenerator.ellipse(cx, cy, Math.max(a.width, 0), Math.max(a.height, 0), buildFilledShapeOptions(a))
   return drawableToPaths(drawable)
 })
 </script>

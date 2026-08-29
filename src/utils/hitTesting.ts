@@ -15,6 +15,19 @@ export function hitTestAnnotation(point: Point, annotation: Annotation, toleranc
     }
     return distanceToEllipseContour(point, annotation) <= tolerance
   }
+  if (annotation.type === 'rectangle') {
+    if (!isPointInsideRect(point, annotation, tolerance)) return false
+    if (annotation.fillStyle !== 'none' && isPointInsideRect(point, annotation)) return true
+    // Unfilled: only the border band (within tolerance of an edge) counts as a hit.
+    const inner: typeof annotation = {
+      ...annotation,
+      x: annotation.x + tolerance,
+      y: annotation.y + tolerance,
+      width: annotation.width - tolerance * 2,
+      height: annotation.height - tolerance * 2,
+    }
+    return !isPointInsideRect(point, inner)
+  }
   if (annotation.type === 'text') {
     return isPointInsideRect(point, annotation, tolerance)
   }

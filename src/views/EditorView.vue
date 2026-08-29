@@ -45,6 +45,9 @@ useKeyboardShortcuts({
   onEllipseTool: () => {
     annotations.activeTool.value = 'ellipse'
   },
+  onRectangleTool: () => {
+    annotations.activeTool.value = 'rectangle'
+  },
   onArrowTool: () => {
     annotations.activeTool.value = 'arrow'
   },
@@ -54,6 +57,9 @@ useKeyboardShortcuts({
   onDelete: () => annotations.deleteSelected(),
   onUndo: () => annotations.undo(),
   onRedo: () => annotations.redo(),
+  onGroup: () => annotations.group(),
+  onUngroup: () => annotations.ungroup(),
+  onSelectAll: () => annotations.selectAll(),
 })
 
 function onWindowPaste(event: ClipboardEvent): void {

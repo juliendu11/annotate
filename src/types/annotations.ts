@@ -5,7 +5,7 @@
  * of zoom or window size. See utils/coordinates.ts for the conversion layer.
  */
 
-export type AnnotationType = 'ellipse' | 'arrow' | 'text'
+export type AnnotationType = 'ellipse' | 'rectangle' | 'arrow' | 'text'
 
 export type StrokeStyle = 'solid' | 'dashed' | 'dotted'
 export type FillStyle = 'hachure' | 'cross-hatch' | 'solid' | 'none'
@@ -15,6 +15,13 @@ export type Sloppiness = 'architect' | 'artist' | 'cartoonist'
 export interface BaseAnnotation {
   id: string
   strokeColor: string
+  /**
+   * When set, this annotation belongs to a group: selecting any member
+   * selects them all, and a move/style change applies to the whole group.
+   * Purely an editor concern — it has no effect on how the shape is drawn
+   * or exported.
+   */
+  groupId?: string
 }
 
 /**
@@ -52,6 +59,16 @@ export interface EllipseAnnotation extends ShapeAnnotation {
   fillColor: string
 }
 
+export interface RectangleAnnotation extends ShapeAnnotation {
+  type: 'rectangle'
+  x: number
+  y: number
+  width: number
+  height: number
+  fillStyle: FillStyle
+  fillColor: string
+}
+
 export interface ArrowAnnotation extends ShapeAnnotation {
   type: 'arrow'
   startX: number
@@ -73,9 +90,12 @@ export interface TextAnnotation extends BaseAnnotation {
   fontSize: number
 }
 
-export type Annotation = EllipseAnnotation | ArrowAnnotation | TextAnnotation
+export type Annotation = EllipseAnnotation | RectangleAnnotation | ArrowAnnotation | TextAnnotation
 
-export type ActiveTool = 'select' | 'ellipse' | 'arrow' | 'text'
+/** Ellipse + rectangle share the same box geometry and fill fields. */
+export type FilledShapeAnnotation = EllipseAnnotation | RectangleAnnotation
+
+export type ActiveTool = 'select' | 'ellipse' | 'rectangle' | 'arrow' | 'text'
 
 export const DEFAULT_STROKE_COLOR = '#e03131'
 export const DEFAULT_STROKE_WIDTH = 4

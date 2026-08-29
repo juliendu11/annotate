@@ -7,10 +7,13 @@ import {
   positionRectForHandle,
   clampRectPosition,
   isEllipseDegenerate,
+  isRectangleDegenerate,
   isArrowDegenerate,
   isTextDegenerate,
   isPointInsideEllipse,
   isPointInsideRect,
+  rectsIntersect,
+  getBoundingRect,
 } from './geometry'
 
 describe('distanceToSegment', () => {
@@ -147,6 +150,11 @@ describe('degenerate shape detection', () => {
     expect(isEllipseDegenerate({ width: 10, height: 10 })).toBe(false)
   })
 
+  it('flags a near-zero-size rectangle as degenerate', () => {
+    expect(isRectangleDegenerate({ width: 1, height: 40 })).toBe(true)
+    expect(isRectangleDegenerate({ width: 20, height: 20 })).toBe(false)
+  })
+
   it('flags a very short arrow as degenerate', () => {
     expect(isArrowDegenerate({ startX: 0, startY: 0, endX: 1, endY: 0 })).toBe(true)
     expect(isArrowDegenerate({ startX: 0, startY: 0, endX: 10, endY: 0 })).toBe(false)
@@ -156,5 +164,34 @@ describe('degenerate shape detection', () => {
     expect(isTextDegenerate('')).toBe(true)
     expect(isTextDegenerate('   \n  ')).toBe(true)
     expect(isTextDegenerate('hello')).toBe(false)
+  })
+})
+
+describe('rectsIntersect', () => {
+  it('detects overlapping and touching rects', () => {
+    expect(rectsIntersect({ x: 0, y: 0, width: 10, height: 10 }, { x: 5, y: 5, width: 10, height: 10 })).toBe(true)
+    expect(rectsIntersect({ x: 0, y: 0, width: 10, height: 10 }, { x: 10, y: 0, width: 5, height: 5 })).toBe(true)
+  })
+
+  it('returns false for fully separated rects', () => {
+    expect(rectsIntersect({ x: 0, y: 0, width: 10, height: 10 }, { x: 20, y: 20, width: 5, height: 5 })).toBe(false)
+  })
+
+  it('detects a marquee that fully encloses a shape', () => {
+    expect(rectsIntersect({ x: -5, y: -5, width: 100, height: 100 }, { x: 10, y: 10, width: 4, height: 4 })).toBe(true)
+  })
+})
+
+describe('getBoundingRect', () => {
+  it('returns null for an empty list', () => {
+    expect(getBoundingRect([])).toBeNull()
+  })
+
+  it('wraps every input rect', () => {
+    const bounds = getBoundingRect([
+      { x: 10, y: 10, width: 20, height: 20 },
+      { x: 50, y: 5, width: 10, height: 100 },
+    ])
+    expect(bounds).toEqual({ x: 10, y: 5, width: 50, height: 100 })
   })
 })

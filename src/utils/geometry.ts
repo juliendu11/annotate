@@ -99,7 +99,7 @@ export function clampPointToBounds(point: Point, width: number, height: number):
 
 /** Bounding box in image space, used for selection outlines and resize handles. */
 export function getAnnotationBounds(annotation: Annotation): Rect {
-  if (annotation.type === 'ellipse' || annotation.type === 'text') {
+  if (annotation.type === 'ellipse' || annotation.type === 'rectangle' || annotation.type === 'text') {
     return { x: annotation.x, y: annotation.y, width: annotation.width, height: annotation.height }
   }
   const x = Math.min(annotation.startX, annotation.endX)
@@ -139,6 +139,32 @@ export function computeArrowHeadPoints(annotation: ArrowAnnotation): [Point, Poi
 
 export function isEllipseDegenerate(ellipse: Pick<EllipseAnnotation, 'width' | 'height'>): boolean {
   return ellipse.width < 2 || ellipse.height < 2
+}
+
+/** A rectangle drag that never grew past a hairline in one axis isn't worth keeping. */
+export function isRectangleDegenerate(rect: Pick<Rect, 'width' | 'height'>): boolean {
+  return rect.width < 2 || rect.height < 2
+}
+
+/** True when two axis-aligned rects overlap (touching edges count). Used for marquee selection. */
+export function rectsIntersect(a: Rect, b: Rect): boolean {
+  return a.x <= b.x + b.width && a.x + a.width >= b.x && a.y <= b.y + b.height && a.y + a.height >= b.y
+}
+
+/** Smallest rect containing all of `rects`, or null for an empty list. Used for the group selection outline and group-move clamping. */
+export function getBoundingRect(rects: Rect[]): Rect | null {
+  if (rects.length === 0) return null
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const rect of rects) {
+    minX = Math.min(minX, rect.x)
+    minY = Math.min(minY, rect.y)
+    maxX = Math.max(maxX, rect.x + rect.width)
+    maxY = Math.max(maxY, rect.y + rect.height)
+  }
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY }
 }
 
 export function isArrowDegenerate(arrow: Pick<ArrowAnnotation, 'startX' | 'startY' | 'endX' | 'endY'>): boolean {

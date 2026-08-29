@@ -1,25 +1,30 @@
 <script setup lang="ts">
 import { ref, computed, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
 import type { ImageDocument } from '../types/image'
-import type { Annotation, ArrowAnnotation, EllipseAnnotation, TextAnnotation } from '../types/annotations'
+import type { Annotation, ArrowAnnotation, EllipseAnnotation, RectangleAnnotation, TextAnnotation } from '../types/annotations'
 import { MIN_FONT_SIZE } from '../types/annotations'
 import type { useAnnotations } from '../composables/useAnnotations'
 import type { useZoom } from '../composables/useZoom'
 import AnnotationOverlay from './AnnotationOverlay.vue'
 import PropertiesPanel from './PropertiesPanel.vue'
+import GroupsPanel from './GroupsPanel.vue'
 import { getPointRelativeToElement, screenToImageCoordinates, type Point } from '../utils/coordinates'
 import {
   normalizeRect,
   clampPointToBounds,
   clampRectPosition,
   getAnnotationBounds,
+  getBoundingRect,
   getEllipseHandlePoints,
   resizeRectByHandle,
   computeResizeScale,
   positionRectForHandle,
+  rectsIntersect,
   isEllipseDegenerate,
+  isRectangleDegenerate,
   isArrowDegenerate,
   isTextDegenerate,
+  type Rect,
   type EllipseHandlePosition,
 } from '../utils/geometry'
 import { hitTestAnnotations } from '../utils/hitTesting'
@@ -70,10 +75,13 @@ const textareaStyle = computed(() => {
 const displayWidth = computed(() => props.image.naturalWidth * props.zoom.scale.value)
 const displayHeight = computed(() => props.image.naturalHeight * props.zoom.scale.value)
 
-/** Shown while drawing (a tool other than select is active) or while a shape is selected — same trigger Excalidraw uses for its panel. */
+/** Shown while drawing (a tool other than select is active) or while anything is selected — same trigger Excalidraw uses for its panel. */
 const showPropertiesPanel = computed(
-  () => props.annotations.activeTool.value !== 'select' || props.annotations.selectedAnnotation.value !== null,
+  () => props.annotations.activeTool.value !== 'select' || props.annotations.selectedAnnotations.value.length > 0,
 )
+
+/** Rubber-band rectangle (image space) while marquee-selecting, or null. */
+const marqueeRect = ref<Rect | null>(null)
 
 function measureContainer(): void {
   const el = containerRef.value
@@ -103,9 +111,11 @@ type TextHandlePosition = 'nw' | 'ne' | 'sw' | 'se'
 
 type Interaction =
   | { kind: 'draw-ellipse'; id: string; startPoint: Point }
+  | { kind: 'draw-rectangle'; id: string; startPoint: Point }
   | { kind: 'draw-arrow'; id: string; startPoint: Point }
-  | { kind: 'move'; id: string; startPoint: Point; original: Annotation }
-  | { kind: 'resize-ellipse'; id: string; handle: EllipseHandlePosition; original: EllipseAnnotation }
+  | { kind: 'move'; startPoint: Point; originals: Annotation[] }
+  | { kind: 'marquee'; startPoint: Point; additive: boolean }
+  | { kind: 'resize-ellipse'; id: string; handle: EllipseHandlePosition; original: EllipseAnnotation | RectangleAnnotation }
   | { kind: 'resize-arrow'; id: string; handle: 'start' | 'end'; original: ArrowAnnotation }
   | { kind: 'resize-text'; id: string; handle: TextHandlePosition; original: TextAnnotation }
 
@@ -171,7 +181,11 @@ function onDoubleClick(event: MouseEvent): void {
   }
 }
 
-function findEllipseHandleAtPoint(annotation: EllipseAnnotation, point: Point, tolerance: number): EllipseHandlePosition | null {
+function findBoxHandleAtPoint(
+  annotation: EllipseAnnotation | RectangleAnnotation,
+  point: Point,
+  tolerance: number,
+): EllipseHandlePosition | null {
   const bounds = getAnnotationBounds(annotation)
   for (const handle of getEllipseHandlePoints(bounds)) {
     if (Math.hypot(point.x - handle.point.x, point.y - handle.point.y) <= tolerance) {
@@ -221,10 +235,11 @@ function onPointerDown(event: PointerEvent): void {
   const tool = props.annotations.activeTool.value
 
   if (tool === 'select') {
+    // Resize handles only apply to a single selection.
     const selected = props.annotations.selectedAnnotation.value
 
-    if (selected?.type === 'ellipse') {
-      const handle = findEllipseHandleAtPoint(selected, imagePoint, handleTolerance)
+    if (selected?.type === 'ellipse' || selected?.type === 'rectangle') {
+      const handle = findBoxHandleAtPoint(selected, imagePoint, handleTolerance)
       if (handle) {
         props.annotations.beginTransaction()
         interaction = { kind: 'resize-ellipse', id: selected.id, handle, original: { ...selected } }
@@ -250,14 +265,28 @@ function onPointerDown(event: PointerEvent): void {
     }
 
     const hit = hitTestAnnotations(imagePoint, props.annotations.annotations.value, hitTolerance)
+
     if (hit) {
-      props.annotations.selectAnnotation(hit.id)
+      if (event.shiftKey) {
+        // Shift+click toggles this annotation (and its group) in the selection without starting a move.
+        props.annotations.toggleAnnotationSelection(hit.id)
+        return
+      }
+      if (!props.annotations.isSelected(hit.id)) {
+        props.annotations.selectAnnotation(hit.id)
+      }
+      const originals = props.annotations.selectedAnnotations.value.map((annotation) => ({ ...annotation }))
       props.annotations.beginTransaction()
-      interaction = { kind: 'move', id: hit.id, startPoint: imagePoint, original: { ...hit } }
+      interaction = { kind: 'move', startPoint: imagePoint, originals }
       startWindowListeners()
-    } else {
-      props.annotations.selectAnnotation(null)
+      return
     }
+
+    // Empty space: start a marquee. Shift keeps the current selection and adds to it.
+    if (!event.shiftKey) props.annotations.selectAnnotation(null)
+    marqueeRect.value = { x: imagePoint.x, y: imagePoint.y, width: 0, height: 0 }
+    interaction = { kind: 'marquee', startPoint: imagePoint, additive: event.shiftKey }
+    startWindowListeners()
     return
   }
 
@@ -268,6 +297,12 @@ function onPointerDown(event: PointerEvent): void {
     props.annotations.beginTransaction()
     props.annotations.insertDraft(draft)
     interaction = { kind: 'draw-ellipse', id: draft.id, startPoint: clamped }
+    startWindowListeners()
+  } else if (tool === 'rectangle') {
+    const draft = props.annotations.createRectangle({ x: clamped.x, y: clamped.y, width: 0, height: 0 })
+    props.annotations.beginTransaction()
+    props.annotations.insertDraft(draft)
+    interaction = { kind: 'draw-rectangle', id: draft.id, startPoint: clamped }
     startWindowListeners()
   } else if (tool === 'arrow') {
     const draft = props.annotations.createArrow(clamped.x, clamped.y, clamped.x, clamped.y)
@@ -295,7 +330,8 @@ function onWindowPointerMove(event: PointerEvent): void {
   const clamped = clampPointToBounds(imagePoint, boundsWidth, boundsHeight)
 
   switch (current.kind) {
-    case 'draw-ellipse': {
+    case 'draw-ellipse':
+    case 'draw-rectangle': {
       const rect = normalizeRect(current.startPoint.x, current.startPoint.y, clamped.x, clamped.y, event.shiftKey)
       props.annotations.updateDraft(current.id, rect)
       break
@@ -304,25 +340,43 @@ function onWindowPointerMove(event: PointerEvent): void {
       props.annotations.updateDraft(current.id, { endX: clamped.x, endY: clamped.y })
       break
     }
+    case 'marquee': {
+      marqueeRect.value = normalizeRect(current.startPoint.x, current.startPoint.y, clamped.x, clamped.y)
+      break
+    }
     case 'move': {
-      const deltaX = imagePoint.x - current.startPoint.x
-      const deltaY = imagePoint.y - current.startPoint.y
-      const original = current.original
+      const rawDeltaX = imagePoint.x - current.startPoint.x
+      const rawDeltaY = imagePoint.y - current.startPoint.y
 
-      if (original.type === 'ellipse' || original.type === 'text') {
-        const position = clampRectPosition(
-          original.x + deltaX,
-          original.y + deltaY,
-          original.width,
-          original.height,
+      // Clamp the whole selection's bounding box as one unit, so a group keeps
+      // its internal spacing when dragged against an image edge.
+      const groupBounds = getBoundingRect(current.originals.map((original) => getAnnotationBounds(original)))
+      let deltaX = rawDeltaX
+      let deltaY = rawDeltaY
+      if (groupBounds) {
+        const clampedPos = clampRectPosition(
+          groupBounds.x + rawDeltaX,
+          groupBounds.y + rawDeltaY,
+          groupBounds.width,
+          groupBounds.height,
           boundsWidth,
           boundsHeight,
         )
-        props.annotations.updateDraft(current.id, { x: position.x, y: position.y })
-      } else {
-        const start = clampPointToBounds({ x: original.startX + deltaX, y: original.startY + deltaY }, boundsWidth, boundsHeight)
-        const end = clampPointToBounds({ x: original.endX + deltaX, y: original.endY + deltaY }, boundsWidth, boundsHeight)
-        props.annotations.updateDraft(current.id, { startX: start.x, startY: start.y, endX: end.x, endY: end.y })
+        deltaX = clampedPos.x - groupBounds.x
+        deltaY = clampedPos.y - groupBounds.y
+      }
+
+      for (const original of current.originals) {
+        if (original.type === 'arrow') {
+          props.annotations.updateDraft(original.id, {
+            startX: original.startX + deltaX,
+            startY: original.startY + deltaY,
+            endX: original.endX + deltaX,
+            endY: original.endY + deltaY,
+          })
+        } else {
+          props.annotations.updateDraft(original.id, { x: original.x + deltaX, y: original.y + deltaY })
+        }
       }
       break
     }
@@ -356,12 +410,26 @@ function onWindowPointerUp(): void {
   stopWindowListeners()
   if (!current) return
 
-  if (current.kind === 'draw-ellipse' || current.kind === 'draw-arrow') {
+  if (current.kind === 'marquee') {
+    const rect = marqueeRect.value
+    marqueeRect.value = null
+    if (rect && (rect.width > 2 || rect.height > 2)) {
+      const hitIds = props.annotations.annotations.value
+        .filter((annotation) => rectsIntersect(rect, getAnnotationBounds(annotation)))
+        .map((annotation) => annotation.id)
+      props.annotations.selectAnnotations(current.additive ? [...props.annotations.selectedIds.value, ...hitIds] : hitIds)
+    }
+    return
+  }
+
+  if (current.kind === 'draw-ellipse' || current.kind === 'draw-rectangle' || current.kind === 'draw-arrow') {
     const created = props.annotations.annotations.value.find((annotation) => annotation.id === current.id)
     const degenerate = created
       ? created.type === 'ellipse'
         ? isEllipseDegenerate(created)
-        : created.type === 'arrow' && isArrowDegenerate(created)
+        : created.type === 'rectangle'
+          ? isRectangleDegenerate(created)
+          : created.type === 'arrow' && isArrowDegenerate(created)
       : true
 
     if (degenerate) {
@@ -391,6 +459,7 @@ function stopWindowListeners(): void {
 <template>
   <div class="relative flex flex-1 overflow-hidden">
     <PropertiesPanel v-if="showPropertiesPanel" :annotations="annotations" />
+    <GroupsPanel v-if="annotations.groups.value.length > 0" :annotations="annotations" />
     <div ref="containerRef" class="relative flex flex-1 overflow-auto bg-neutral-100 p-6">
       <div
         class="relative m-auto shrink-0 shadow-lg ring-1 ring-black/5"
@@ -407,9 +476,22 @@ function stopWindowListeners(): void {
         >
           <AnnotationOverlay
             :annotations="annotations.annotations.value"
-            :selected-annotation="annotations.selectedAnnotation.value"
+            :selected-annotations="annotations.selectedAnnotations.value"
             :scale="zoom.scale.value"
             :editing-annotation-id="editingTextId"
+          />
+          <rect
+            v-if="marqueeRect"
+            :x="marqueeRect.x"
+            :y="marqueeRect.y"
+            :width="marqueeRect.width"
+            :height="marqueeRect.height"
+            fill="#3b82f6"
+            fill-opacity="0.08"
+            stroke="#3b82f6"
+            :stroke-width="1 / zoom.scale.value"
+            :stroke-dasharray="`${4 / zoom.scale.value} ${4 / zoom.scale.value}`"
+            class="pointer-events-none"
           />
         </svg>
         <textarea

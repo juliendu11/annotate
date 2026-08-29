@@ -1,15 +1,25 @@
 import rough from 'roughjs'
 import type { RoughCanvas } from 'roughjs/bin/canvas'
 import type { ImageDocument } from '../types/image'
-import type { Annotation, EllipseAnnotation, ArrowAnnotation, TextAnnotation } from '../types/annotations'
+import type { Annotation, EllipseAnnotation, RectangleAnnotation, ArrowAnnotation, TextAnnotation } from '../types/annotations'
 import { computeArrowHeadPoints } from './geometry'
-import { buildStrokeOptions, buildEllipseOptions } from './rough'
+import { buildStrokeOptions, buildFilledShapeOptions } from './rough'
 import { getTextLines, TEXT_LINE_HEIGHT_RATIO, TEXT_BASELINE_RATIO, TEXT_FONT_FAMILY } from './textLayout'
 
 function drawEllipse(roughCanvas: RoughCanvas, annotation: EllipseAnnotation): void {
   const cx = annotation.x + annotation.width / 2
   const cy = annotation.y + annotation.height / 2
-  roughCanvas.ellipse(cx, cy, Math.max(annotation.width, 0), Math.max(annotation.height, 0), buildEllipseOptions(annotation))
+  roughCanvas.ellipse(cx, cy, Math.max(annotation.width, 0), Math.max(annotation.height, 0), buildFilledShapeOptions(annotation))
+}
+
+function drawRectangle(roughCanvas: RoughCanvas, annotation: RectangleAnnotation): void {
+  roughCanvas.rectangle(
+    annotation.x,
+    annotation.y,
+    Math.max(annotation.width, 0),
+    Math.max(annotation.height, 0),
+    buildFilledShapeOptions(annotation),
+  )
 }
 
 function drawArrow(roughCanvas: RoughCanvas, annotation: ArrowAnnotation): void {
@@ -61,6 +71,8 @@ export function renderAnnotationsToCanvas(canvas: HTMLCanvasElement, annotations
   for (const annotation of annotations) {
     if (annotation.type === 'ellipse') {
       drawEllipse(roughCanvas, annotation)
+    } else if (annotation.type === 'rectangle') {
+      drawRectangle(roughCanvas, annotation)
     } else if (annotation.type === 'arrow') {
       drawArrow(roughCanvas, annotation)
     } else if (ctx) {

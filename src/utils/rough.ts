@@ -1,13 +1,13 @@
 import rough from 'roughjs'
 import type { Options, Drawable } from 'roughjs/bin/core'
-import type { EllipseAnnotation, ArrowAnnotation, Sloppiness, StrokeStyle } from '../types/annotations'
+import type { EllipseAnnotation, ArrowAnnotation, FilledShapeAnnotation, Sloppiness, StrokeStyle } from '../types/annotations'
 
 /**
  * A single shared generator produces the SVG preview's path data.
  * roughjs's sketch output is a pure function of its input options + seed
  * (see node_modules/roughjs/bin/math.js — the RNG is seeded solely from
  * `options.seed`, no external entropy), so as long as the canvas export
- * builds options the same way (buildStrokeOptions/buildEllipseOptions
+ * builds options the same way (buildStrokeOptions/buildFilledShapeOptions
  * below) with the same seed, it reproduces the exact same sketch —
  * whichever RoughCanvas/RoughGenerator instance draws it.
  */
@@ -51,7 +51,8 @@ export function buildStrokeOptions(annotation: StrokeSource): Options {
   }
 }
 
-export function buildEllipseOptions(annotation: EllipseAnnotation): Options {
+/** Stroke options plus rough.js fill settings — shared by the ellipse and rectangle preview/export. */
+export function buildFilledShapeOptions(annotation: FilledShapeAnnotation): Options {
   const options = buildStrokeOptions(annotation)
   if (annotation.fillStyle === 'none') {
     return options

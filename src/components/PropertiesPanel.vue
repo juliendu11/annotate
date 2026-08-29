@@ -16,37 +16,46 @@ const props = defineProps<{
   annotations: ReturnType<typeof useAnnotations>
 }>()
 
-/** Reflects the selected shape's current style when one exists, otherwise the defaults that the next new shape will use — matching Excalidraw's panel. */
+/** The most recently added shape in the selection, used as the reference for the panel's current values (works for single- and multi-select). */
+const referenceShape = computed(() => {
+  const list = props.annotations.selectedAnnotations.value
+  return list.length > 0 ? list[list.length - 1]! : null
+})
+
+const isFilledShape = (annotation: { type: string } | null): boolean =>
+  annotation?.type === 'ellipse' || annotation?.type === 'rectangle'
+
+/** Reflects the reference shape's current style when a selection exists, otherwise the defaults the next new shape will use — matching Excalidraw's panel. */
 const current = computed(() => {
-  const selected = props.annotations.selectedAnnotation.value
+  const shape = referenceShape.value
   return {
-    strokeColor: selected?.strokeColor ?? props.annotations.strokeColor.value,
-    strokeWidth: selected && selected.type !== 'text' ? selected.strokeWidth : props.annotations.strokeWidth.value,
-    strokeStyle: selected && selected.type !== 'text' ? selected.strokeStyle : props.annotations.strokeStyle.value,
-    sloppiness: selected && selected.type !== 'text' ? selected.sloppiness : props.annotations.sloppiness.value,
-    fillStyle: selected?.type === 'ellipse' ? selected.fillStyle : props.annotations.fillStyle.value,
-    fillColor: selected?.type === 'ellipse' ? selected.fillColor : props.annotations.fillColor.value,
-    fontSize: selected?.type === 'text' ? selected.fontSize : props.annotations.fontSize.value,
+    strokeColor: shape?.strokeColor ?? props.annotations.strokeColor.value,
+    strokeWidth: shape && shape.type !== 'text' ? shape.strokeWidth : props.annotations.strokeWidth.value,
+    strokeStyle: shape && shape.type !== 'text' ? shape.strokeStyle : props.annotations.strokeStyle.value,
+    sloppiness: shape && shape.type !== 'text' ? shape.sloppiness : props.annotations.sloppiness.value,
+    fillStyle: isFilledShape(shape) ? (shape as { fillStyle: FillStyle }).fillStyle : props.annotations.fillStyle.value,
+    fillColor: isFilledShape(shape) ? (shape as { fillColor: string }).fillColor : props.annotations.fillColor.value,
+    fontSize: shape?.type === 'text' ? shape.fontSize : props.annotations.fontSize.value,
   }
 })
 
-/** Fill only applies to ellipses: hide those controls unless an ellipse is what's active/selected. */
+/** Fill only applies to ellipses/rectangles: hide those controls unless such a shape is active/selected. */
 const showFillControls = computed(() => {
-  const selected = props.annotations.selectedAnnotation.value
-  if (selected) return selected.type === 'ellipse'
-  return props.annotations.activeTool.value === 'ellipse'
+  const list = props.annotations.selectedAnnotations.value
+  if (list.length > 0) return list.some((annotation) => isFilledShape(annotation))
+  return props.annotations.activeTool.value === 'ellipse' || props.annotations.activeTool.value === 'rectangle'
 })
 
 /** Stroke width/style/sloppiness are rough.js sketch controls — not meaningful for plain text. */
 const showShapeStyleControls = computed(() => {
-  const selected = props.annotations.selectedAnnotation.value
-  if (selected) return selected.type !== 'text'
+  const list = props.annotations.selectedAnnotations.value
+  if (list.length > 0) return list.some((annotation) => annotation.type !== 'text')
   return props.annotations.activeTool.value !== 'text'
 })
 
 const showFontSizeControl = computed(() => {
-  const selected = props.annotations.selectedAnnotation.value
-  if (selected) return selected.type === 'text'
+  const list = props.annotations.selectedAnnotations.value
+  if (list.length > 0) return list.some((annotation) => annotation.type === 'text')
   return props.annotations.activeTool.value === 'text'
 })
 

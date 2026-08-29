@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ImagePlus, MousePointer2, Circle, ArrowUpRight, Type, Undo2, Redo2, Download, ZoomIn, ZoomOut, Maximize, ShieldCheck, PencilRuler } from '@lucide/vue'
+import { ImagePlus, MousePointer2, Circle, Square, ArrowUpRight, Type, Group, Ungroup, Undo2, Redo2, Download, ZoomIn, ZoomOut, Maximize, ShieldCheck, PencilRuler } from '@lucide/vue'
 import type { useAnnotations } from '../composables/useAnnotations'
 import type { useZoom } from '../composables/useZoom'
 
@@ -69,6 +69,16 @@ function onFileInputChange(event: Event): void {
       </button>
       <button
         type="button"
+        title="Rectangle (R)"
+        :disabled="!hasImage"
+        class="rounded px-2 py-1.5 transition-colors disabled:opacity-40"
+        :class="annotations.activeTool.value === 'rectangle' ? 'bg-white shadow-sm text-neutral-900' : 'text-neutral-500 hover:text-neutral-800'"
+        @click="annotations.activeTool.value = 'rectangle'"
+      >
+        <Square class="h-4 w-4" />
+      </button>
+      <button
+        type="button"
         title="Arrow (A)"
         :disabled="!hasImage"
         class="rounded px-2 py-1.5 transition-colors disabled:opacity-40"
@@ -88,6 +98,27 @@ function onFileInputChange(event: Event): void {
         <Type class="h-4 w-4" />
       </button>
     </div>
+
+    <div class="mx-1 h-6 w-px bg-neutral-200" />
+
+    <button
+      type="button"
+      title="Group (Ctrl/Cmd+G)"
+      :disabled="!annotations.canGroup.value"
+      class="rounded-md p-1.5 text-neutral-600 transition-colors hover:bg-neutral-100 disabled:opacity-30"
+      @click="annotations.group()"
+    >
+      <Group class="h-4 w-4" />
+    </button>
+    <button
+      type="button"
+      title="Ungroup (Ctrl/Cmd+Shift+G)"
+      :disabled="!annotations.canUngroup.value"
+      class="rounded-md p-1.5 text-neutral-600 transition-colors hover:bg-neutral-100 disabled:opacity-30"
+      @click="annotations.ungroup()"
+    >
+      <Ungroup class="h-4 w-4" />
+    </button>
 
     <div class="mx-1 h-6 w-px bg-neutral-200" />
 

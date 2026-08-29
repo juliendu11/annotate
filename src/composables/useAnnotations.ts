@@ -4,6 +4,7 @@ import type {
   Annotation,
   ActiveTool,
   EllipseAnnotation,
+  RectangleAnnotation,
   ArrowAnnotation,
   TextAnnotation,
   StrokeStyle,
@@ -57,7 +58,10 @@ export interface StylePatch {
  */
 export function useAnnotations() {
   const history = useHistory<Annotation[]>([])
-  const selectedAnnotationId = ref<string | null>(null)
+  /** Ids of every currently selected annotation. Single-select is just a length-1 list. */
+  const selectedIds = ref<string[]>([])
+  /** User-chosen labels per groupId. Cosmetic only, kept out of undo history; groups without an entry fall back to "Group N". */
+  const groupNames = ref<Record<string, string>>({})
   const activeTool = ref<ActiveTool>('select')
 
   const strokeColor = ref<string>(DEFAULT_STROKE_COLOR)
@@ -69,20 +73,110 @@ export function useAnnotations() {
   const fontSize = ref<number>(DEFAULT_FONT_SIZE)
 
   const annotations = computed<Annotation[]>(() => history.present.value)
-  const selectedAnnotation = computed<Annotation | null>(
-    () => annotations.value.find((annotation) => annotation.id === selectedAnnotationId.value) ?? null,
+  const selectedAnnotations = computed<Annotation[]>(() =>
+    annotations.value.filter((annotation) => selectedIds.value.includes(annotation.id)),
   )
+  /** The selection when — and only when — exactly one annotation is selected. Drives the single-shape resize handles / properties. */
+  const selectedAnnotation = computed<Annotation | null>(() =>
+    selectedAnnotations.value.length === 1 ? selectedAnnotations.value[0]! : null,
+  )
+  const canGroup = computed<boolean>(() => {
+    const list = selectedAnnotations.value
+    if (list.length < 2) return false
+    // Already one intact group? Nothing to do.
+    const firstGroup = list[0]!.groupId
+    return firstGroup === undefined || list.some((a) => a.groupId !== firstGroup)
+  })
+  const canUngroup = computed<boolean>(() => selectedAnnotations.value.some((a) => a.groupId !== undefined))
+
+  /** Distinct groups present in the annotation list, in first-appearance order, with a display name and member count. */
+  const groups = computed<Array<{ id: string; name: string; count: number }>>(() => {
+    const counts = new Map<string, number>()
+    for (const annotation of annotations.value) {
+      if (annotation.groupId === undefined) continue
+      counts.set(annotation.groupId, (counts.get(annotation.groupId) ?? 0) + 1)
+    }
+    return [...counts.entries()].map(([id, count], index) => ({
+      id,
+      count,
+      name: groupNames.value[id]?.trim() || `Group ${index + 1}`,
+    }))
+  })
 
   let transactionSnapshot: Annotation[] | null = null
 
+  /** Widen a set of ids so that picking any grouped annotation pulls in the rest of its group. */
+  function expandGroups(ids: string[]): string[] {
+    const idSet = new Set(ids)
+    const groupIds = new Set<string>()
+    for (const annotation of annotations.value) {
+      if (annotation.groupId !== undefined && idSet.has(annotation.id)) groupIds.add(annotation.groupId)
+    }
+    if (groupIds.size === 0) return [...idSet]
+    for (const annotation of annotations.value) {
+      if (annotation.groupId !== undefined && groupIds.has(annotation.groupId)) idSet.add(annotation.id)
+    }
+    return [...idSet]
+  }
+
+  function pruneSelection(): void {
+    const existing = new Set(annotations.value.map((annotation) => annotation.id))
+    selectedIds.value = selectedIds.value.filter((id) => existing.has(id))
+  }
+
+  /** Replace the selection with a single annotation (and its group), or clear it with null. */
   function selectAnnotation(id: string | null): void {
-    selectedAnnotationId.value = id
+    selectedIds.value = id === null ? [] : expandGroups([id])
+  }
+
+  /** Replace the selection with exactly these annotations (each expanded to its group). */
+  function selectAnnotations(ids: string[]): void {
+    selectedIds.value = expandGroups([...new Set(ids)])
+  }
+
+  /** Add the annotation (and its group) to the selection, or remove it if already fully selected. */
+  function toggleAnnotationSelection(id: string): void {
+    const target = expandGroups([id])
+    const current = new Set(selectedIds.value)
+    const fullySelected = target.every((t) => current.has(t))
+    if (fullySelected) {
+      for (const t of target) current.delete(t)
+    } else {
+      for (const t of target) current.add(t)
+    }
+    selectedIds.value = [...current]
+  }
+
+  function selectAll(): void {
+    selectedIds.value = annotations.value.map((annotation) => annotation.id)
+  }
+
+  function isSelected(id: string): boolean {
+    return selectedIds.value.includes(id)
   }
 
   function createEllipse(rect: Rect): EllipseAnnotation {
     return {
       id: generateId(),
       type: 'ellipse',
+      x: rect.x,
+      y: rect.y,
+      width: rect.width,
+      height: rect.height,
+      strokeColor: strokeColor.value,
+      strokeWidth: strokeWidth.value,
+      strokeStyle: strokeStyle.value,
+      sloppiness: sloppiness.value,
+      fillStyle: fillStyle.value,
+      fillColor: fillColor.value,
+      seed: generateSeed(),
+    }
+  }
+
+  function createRectangle(rect: Rect): RectangleAnnotation {
+    return {
+      id: generateId(),
+      type: 'rectangle',
       x: rect.x,
       y: rect.y,
       width: rect.width,
@@ -129,10 +223,10 @@ export function useAnnotations() {
   }
 
   /**
-   * Updates the drawing defaults (for the next new shape) and, when a
-   * shape is currently selected, live-patches it too — matching
-   * Excalidraw's properties panel, which edits the selection when one
-   * exists and otherwise just sets what the next shape will look like.
+   * Updates the drawing defaults (for the next new shape) and live-patches
+   * every currently selected annotation too — matching Excalidraw's
+   * properties panel, which edits the selection when one exists and
+   * otherwise just sets what the next shape will look like.
    */
   function setStyle(patch: StylePatch): void {
     if (patch.strokeColor !== undefined) strokeColor.value = patch.strokeColor
@@ -143,15 +237,15 @@ export function useAnnotations() {
     if (patch.fillColor !== undefined) fillColor.value = patch.fillColor
     if (patch.fontSize !== undefined) fontSize.value = patch.fontSize
 
-    const id = selectedAnnotationId.value
-    if (!id) return
+    const ids = new Set(selectedIds.value)
+    if (ids.size === 0) return
 
     history.push(
       history.present.value.map((annotation) => {
-        if (annotation.id !== id) return annotation
-        if (annotation.type === 'ellipse') {
-          const { fontSize: _fontSize, ...ellipsePatch } = patch
-          return { ...annotation, ...ellipsePatch }
+        if (!ids.has(annotation.id)) return annotation
+        if (annotation.type === 'ellipse' || annotation.type === 'rectangle') {
+          const { fontSize: _fontSize, ...shapePatch } = patch
+          return { ...annotation, ...shapePatch }
         }
         if (annotation.type === 'arrow') {
           const { fillStyle: _fillStyle, fillColor: _fillColor, fontSize: _fontSize, ...arrowPatch } = patch
@@ -170,17 +264,65 @@ export function useAnnotations() {
     )
   }
 
+  /** Bundle the selected annotations into a new group (needs at least two). One history entry. */
+  function group(): void {
+    if (!canGroup.value) return
+    const ids = new Set(selectedIds.value)
+    const groupId = generateId()
+    history.push(history.present.value.map((annotation) => (ids.has(annotation.id) ? { ...annotation, groupId } : annotation)))
+  }
+
+  /** Drop the group membership of every selected annotation. One history entry. */
+  function ungroup(): void {
+    if (!canUngroup.value) return
+    const ids = new Set(selectedIds.value)
+    history.push(
+      history.present.value.map((annotation) => {
+        if (!ids.has(annotation.id) || annotation.groupId === undefined) return annotation
+        const { groupId: _groupId, ...rest } = annotation
+        return rest as Annotation
+      }),
+    )
+  }
+
+  /** Disband one group by id (used from the groups panel). One history entry. */
+  function ungroupById(groupId: string): void {
+    if (!annotations.value.some((annotation) => annotation.groupId === groupId)) return
+    history.push(
+      history.present.value.map((annotation) => {
+        if (annotation.groupId !== groupId) return annotation
+        const { groupId: _groupId, ...rest } = annotation
+        return rest as Annotation
+      }),
+    )
+  }
+
+  /** Select every member of a group (and switch to the select tool). */
+  function selectGroup(groupId: string): void {
+    selectedIds.value = annotations.value.filter((annotation) => annotation.groupId === groupId).map((annotation) => annotation.id)
+    if (selectedIds.value.length > 0) activeTool.value = 'select'
+  }
+
+  /** Rename a group. Blank clears the override, restoring the "Group N" default. */
+  function setGroupName(groupId: string, name: string): void {
+    const next = { ...groupNames.value }
+    if (name.trim() === '') delete next[groupId]
+    else next[groupId] = name
+    groupNames.value = next
+  }
+
   function deleteAnnotation(id: string): void {
     history.push(history.present.value.filter((annotation) => annotation.id !== id))
-    if (selectedAnnotationId.value === id) {
-      selectedAnnotationId.value = null
+    if (selectedIds.value.includes(id)) {
+      selectedIds.value = selectedIds.value.filter((selectedId) => selectedId !== id)
     }
   }
 
   function deleteSelected(): void {
-    if (selectedAnnotationId.value) {
-      deleteAnnotation(selectedAnnotationId.value)
-    }
+    if (selectedIds.value.length === 0) return
+    const ids = new Set(selectedIds.value)
+    history.push(history.present.value.filter((annotation) => !ids.has(annotation.id)))
+    selectedIds.value = []
   }
 
   /** Call once at pointerdown, before any live-preview mutation. */
@@ -192,7 +334,7 @@ export function useAnnotations() {
   /** Adds a new annotation to the in-progress draft (used while drawing); does not touch history. */
   function insertDraft(annotation: Annotation): void {
     history.present.value.push(annotation)
-    selectedAnnotationId.value = annotation.id
+    selectedIds.value = [annotation.id]
   }
 
   /** Mutate the in-progress draft for live preview; does not touch history. */
@@ -222,28 +364,29 @@ export function useAnnotations() {
 
   function undo(): void {
     history.undo()
-    if (selectedAnnotationId.value && !annotations.value.some((a) => a.id === selectedAnnotationId.value)) {
-      selectedAnnotationId.value = null
-    }
+    pruneSelection()
   }
 
   function redo(): void {
     history.redo()
-    if (selectedAnnotationId.value && !annotations.value.some((a) => a.id === selectedAnnotationId.value)) {
-      selectedAnnotationId.value = null
-    }
+    pruneSelection()
   }
 
   function reset(): void {
     history.reset([])
-    selectedAnnotationId.value = null
+    selectedIds.value = []
+    groupNames.value = {}
     transactionSnapshot = null
   }
 
   return {
     annotations,
-    selectedAnnotationId,
+    selectedIds,
     selectedAnnotation,
+    selectedAnnotations,
+    canGroup,
+    canUngroup,
+    groups,
     activeTool,
     strokeColor,
     strokeWidth,
@@ -255,10 +398,20 @@ export function useAnnotations() {
     canUndo: history.canUndo,
     canRedo: history.canRedo,
     selectAnnotation,
+    selectAnnotations,
+    toggleAnnotationSelection,
+    selectAll,
+    isSelected,
     createEllipse,
+    createRectangle,
     createArrow,
     createText,
     setStyle,
+    group,
+    ungroup,
+    ungroupById,
+    selectGroup,
+    setGroupName,
     deleteAnnotation,
     deleteSelected,
     beginTransaction,

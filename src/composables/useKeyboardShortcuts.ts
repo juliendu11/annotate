@@ -3,11 +3,15 @@ import { onMounted, onUnmounted } from 'vue'
 export interface KeyboardShortcutHandlers {
   onSelectTool: () => void
   onEllipseTool: () => void
+  onRectangleTool: () => void
   onArrowTool: () => void
   onTextTool: () => void
   onDelete: () => void
   onUndo: () => void
   onRedo: () => void
+  onGroup: () => void
+  onUngroup: () => void
+  onSelectAll: () => void
 }
 
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -33,6 +37,22 @@ export function useKeyboardShortcuts(handlers: KeyboardShortcutHandlers): void {
       return
     }
 
+    if (isMod && event.key.toLowerCase() === 'g') {
+      event.preventDefault()
+      if (event.shiftKey) {
+        handlers.onUngroup()
+      } else {
+        handlers.onGroup()
+      }
+      return
+    }
+
+    if (isMod && event.key.toLowerCase() === 'a') {
+      event.preventDefault()
+      handlers.onSelectAll()
+      return
+    }
+
     if (isMod) return
 
     switch (event.key) {
@@ -43,6 +63,10 @@ export function useKeyboardShortcuts(handlers: KeyboardShortcutHandlers): void {
       case 'c':
       case 'C':
         handlers.onEllipseTool()
+        break
+      case 'r':
+      case 'R':
+        handlers.onRectangleTool()
         break
       case 'a':
       case 'A':
