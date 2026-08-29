@@ -1,4 +1,4 @@
-name: Build and deploy monorepo images
+name: Build and deploy image
 
 on:
   push:
@@ -29,6 +29,7 @@ jobs:
         with:
           context: ./
           push: true
+          pull: true
           tags: ghcr.io/juliendu11/annotate:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
@@ -47,7 +48,7 @@ jobs:
           done
           echo "Image did not become available in time, deploying anyway..."
 
-      - name: Redeploy frontend
+      - name: Redeploy app
         run: |
           curl -f -X POST "https://dokploy.julien-dacosta.dev/api/application.redeploy" \
             -H "x-api-key: ${{ secrets.DOKPLOY_TOKEN }}" \
