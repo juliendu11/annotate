@@ -32,6 +32,14 @@ const paths = computed(() => {
 
 <template>
   <g>
-    <path v-for="(path, index) in paths" :key="index" :d="path.d" :stroke="path.stroke" :stroke-width="path.strokeWidth" fill="none" />
+    <path
+      v-for="(path, index) in paths"
+      :key="index"
+      :d="path.d"
+      :stroke="path.stroke"
+      :stroke-width="path.strokeWidth"
+      :stroke-dasharray="path.strokeDasharray"
+      fill="none"
+    />
   </g>
 </template>

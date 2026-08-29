@@ -1,5 +1,5 @@
 import rough from 'roughjs'
-import type { Options, PathInfo, Drawable } from 'roughjs/bin/core'
+import type { Options, Drawable } from 'roughjs/bin/core'
 import type { EllipseAnnotation, ArrowAnnotation, Sloppiness, StrokeStyle } from '../types/annotations'
 
 /**
@@ -64,6 +64,29 @@ export function buildEllipseOptions(annotation: EllipseAnnotation): Options {
   }
 }
 
-export function drawableToPaths(drawable: Drawable): PathInfo[] {
-  return roughGenerator.toPaths(drawable)
+/**
+ * A rough.js path plus the SVG dash pattern for the outline stroke. `toPaths()`
+ * (unlike RoughSVG/RoughCanvas) does not carry `strokeLineDash` through, so the
+ * SVG preview components have to re-apply it themselves — otherwise the stroke
+ * style would only ever show up in the canvas export, never on screen.
+ */
+export interface RoughPath {
+  d: string
+  stroke: string
+  strokeWidth: number
+  fill?: string
+  /** `stroke-dasharray` value, present only on the outline stroke path when the style is dashed/dotted. */
+  strokeDasharray?: string
+}
+
+export function drawableToPaths(drawable: Drawable): RoughPath[] {
+  const dash = drawable.options.strokeLineDash
+  // `toPaths()` emits one entry per `drawable.sets` entry, in the same order —
+  // only the 'path' set is the outline stroke (fillPath/fillSketch are the fill).
+  return roughGenerator.toPaths(drawable).map((path, index) => {
+    if (dash && dash.length && drawable.sets[index]?.type === 'path') {
+      return { ...path, strokeDasharray: dash.join(' ') }
+    }
+    return path
+  })
 }

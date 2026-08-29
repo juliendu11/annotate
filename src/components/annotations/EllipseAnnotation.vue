@@ -28,6 +28,7 @@ const paths = computed(() => {
       :d="path.d"
       :stroke="path.stroke"
       :stroke-width="path.strokeWidth"
+      :stroke-dasharray="path.strokeDasharray"
       :fill="path.fill ?? 'none'"
       fill-rule="nonzero"
     />
