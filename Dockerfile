@@ -1,5 +1,5 @@
 # --- Build stage ---
-ARG NODE_IMAGE=node:24.15.0-alpine
+ARG NODE_IMAGE=node:24.22.1-alpine
 
 FROM ${NODE_IMAGE} AS build
 WORKDIR /app
