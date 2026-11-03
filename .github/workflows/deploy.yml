@@ -50,9 +50,9 @@ jobs:
 
       - name: Redeploy app
         run: |
-          curl -f -X POST "https://dokploy.julien-dacosta.dev/api/application.redeploy" \
+          curl -f -X POST "https://manage.julien-dacosta.dev/api/application.redeploy" \
             -H "x-api-key: ${{ secrets.DOKPLOY_TOKEN }}" \
             -H "Content-Type: application/json" \
             -d '{
-              "applicationId": "5WN65aOd4x2D8ViQwY7L8"
+              "applicationId": "26M1LG3pK4P9eGCXWJCvH"
             }'
